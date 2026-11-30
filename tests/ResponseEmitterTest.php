@@ -116,6 +116,20 @@ final class ResponseEmitterTest extends TestCase
         self::assertNotContains(['header', 'Content-Length: 5', true], $events);
     }
 
+    public function testAStreamWithoutAKnownSizeSkipsTheDeclaredLength(): void
+    {
+        $stream = FnStream::decorate(Utils::streamFor('hello'), [
+            'getSize' => static fn (): ?int => null,
+        ]);
+        $events = [];
+        $emitter = $this->observedEmitter($events);
+
+        $body = $this->capture(static fn () => $emitter->sendStream(200, $stream, ['Content-Length' => ['5']], 0));
+
+        self::assertSame('hello', $body);
+        self::assertNotContains(['header', 'Content-Length: 5', true], $events);
+    }
+
     public function testForwardedResponsePreservesRepeatedHeadersAndReplacesItsMarker(): void
     {
         $events = [];

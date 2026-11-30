@@ -346,7 +346,7 @@ Forward::get('/tree/search', expects: 200, configure: fn (RouteOptions $route) =
 ```
 
 Use [`asBinary()`](../README.md#configure-each-action-where-you-declare-it) for
-file and image responses. Strangler skips JSON success mapping and page
+file and image responses. Strangler skips default JSON success mapping and page
 collection. Query and error mapping still apply.
 
 ### Change query and response structures

@@ -119,9 +119,9 @@ Strangler::proxy('directory')
 ```
 
 `singleResponse()` skips automatic page collection and still applies JSON mapping.
-`asBinary()` streams the success body and keeps query and error mapping. Chain
-`query()`, `response()`, or `errors()` on `RouteOptions` when the action needs
-its own mapping.
+`asBinary()` skips default JSON success mapping so the file can stream.
+Use `query()` and `errors()` on either route. Use `response()` when a JSON
+endpoint needs its own response mapping.
 
 Use `requireForwarding()` on a proxy whose declared actions belong to the backend
 while the feature is enabled. If forwarding would fall back to Yii before the

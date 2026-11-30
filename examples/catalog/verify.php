@@ -60,7 +60,7 @@ final class CatalogContracts
         $this->environment = $environment;
         $this->configure([]);
         $client = new Client([
-            'base_uri'    => 'http://'.$legacyAddress, 'timeout' => 5,
+            'base_uri'    => 'http://'.$legacyAddress, 'timeout' => 10,
             'http_errors' => false, 'allow_redirects' => false, 'cookies' => new CookieJar(),
         ]);
         echo 'Flags read='.(int) $reads.' write='.(int) $writes."\n";

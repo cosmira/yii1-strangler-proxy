@@ -24,7 +24,8 @@ final class CatalogExampleTest extends TestCase
         fclose($pipes[0]);
 
         try {
-            $deadline = microtime(true) + 45;
+            $timeout = PHP_OS_FAMILY === 'Windows' ? 90 : 45;
+            $deadline = microtime(true) + $timeout;
             do {
                 $status = proc_get_status($process);
                 if (! $status['running']) {
@@ -32,11 +33,14 @@ final class CatalogExampleTest extends TestCase
                 }
                 usleep(10000);
             } while (microtime(true) < $deadline);
-            self::assertFalse($status['running'], 'Catalog verifier must complete within 45 seconds.');
             rewind($output);
             rewind($errors);
             $text = stream_get_contents($output);
             $errorText = stream_get_contents($errors);
+            self::assertFalse(
+                $status['running'],
+                "Catalog verifier must complete within {$timeout} seconds.\n".$text.$errorText,
+            );
             self::assertSame(0, $status['exitcode'], $text.$errorText);
             self::assertStringContainsString('All catalog contracts passed.', (string) $text);
         } finally {

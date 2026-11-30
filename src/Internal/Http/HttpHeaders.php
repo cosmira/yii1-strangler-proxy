@@ -19,7 +19,7 @@ final class HttpHeaders
     private const TRANSPORT_HEADERS = [
         'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
         'proxy-connection', 'te', 'trailer', 'transfer-encoding', 'upgrade',
-        'host', 'content-length',
+        'host',
     ];
 
     /**
@@ -32,10 +32,10 @@ final class HttpHeaders
     public static function request(array $settings): array
     {
         $incoming = self::incoming();
-        $blocked = self::blocked($incoming);
+        $blocked = self::blocked($incoming) + ['content-length' => true];
         $client = self::clientHeaders($incoming, self::allowlist($settings), $blocked);
         $headers = array_replace($client, self::configured($settings));
-        $blocked = self::blocked($headers);
+        $blocked = self::blocked($headers) + ['content-length' => true];
         $result = [];
         foreach ($headers as $name => $value) {
             $isBlocked = $blocked[$name] ?? false;
@@ -55,21 +55,31 @@ final class HttpHeaders
      *
      * @return array<string, array<string>>
      */
-    public static function response(array $headers): array
+    public static function response(array $headers, ?int $bodyLength = null): array
     {
         $blocked = self::blocked($headers);
         $blocked['set-cookie'] = true;
         $result = [];
+        $declaredLengths = [];
         foreach ($headers as $name => $values) {
             $headerName = strtolower($name);
             $isBlocked = $blocked[$headerName] ?? false;
             if ($isBlocked) {
                 continue;
             }
+            if ($headerName === 'content-length') {
+                array_push($declaredLengths, ...$values);
+
+                continue;
+            }
             foreach ($values as $value) {
                 self::validate($name, $value);
             }
             $result[$name] = $values;
+        }
+
+        if ($bodyLength !== null && $declaredLengths === [(string) $bodyLength]) {
+            $result['Content-Length'] = $declaredLengths;
         }
 
         return $result;

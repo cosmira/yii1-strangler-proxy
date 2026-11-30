@@ -61,9 +61,10 @@ final class ResponseEmitterTest extends TestCase
         ]);
         $events = [];
         $emitter = $this->observedEmitter($events);
+        $headers = ['X-File' => ['present'], 'Content-Length' => [(string) strlen($payload)]];
 
         self::assertSame($payload, $this->capture(
-            static fn () => $emitter->sendStream(200, $stream, ['X-File' => ['present']], 0),
+            static fn () => $emitter->sendStream(200, $stream, $headers, 0),
         ));
         self::assertNotEmpty($reads);
         self::assertGreaterThan(1, count($reads));
@@ -72,6 +73,7 @@ final class ResponseEmitterTest extends TestCase
         }
         self::assertTrue($source->isReadable());
         self::assertSame(['header', 'X-File: present', true], $events[0]);
+        self::assertContains(['header', 'Content-Length: '.strlen($payload), true], $events);
     }
 
     public function testStalledResponseStreamFailsInsteadOfLoopingForever(): void
@@ -85,6 +87,33 @@ final class ResponseEmitterTest extends TestCase
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('The upstream response stream stopped before EOF.');
         $this->capture(static fn () => $emitter->sendStream(200, $stream, [], 0));
+    }
+
+    public function testLengthFromTheFullStreamIsNotSentForItsRemainingBytes(): void
+    {
+        $stream = Utils::streamFor('hello');
+        $stream->seek(2);
+        $events = [];
+        $emitter = $this->observedEmitter($events);
+
+        $body = $this->capture(static fn () => $emitter->sendStream(200, $stream, ['Content-Length' => ['5']], 0));
+
+        self::assertSame('llo', $body);
+        self::assertNotContains(['header', 'Content-Length: 5', true], $events);
+    }
+
+    public function testAReadableStreamWithoutAKnownPositionStillSendsItsBody(): void
+    {
+        $stream = FnStream::decorate(Utils::streamFor('hello'), [
+            'tell' => static fn (): never => throw new \RuntimeException('Position unavailable.'),
+        ]);
+        $events = [];
+        $emitter = $this->observedEmitter($events);
+
+        $body = $this->capture(static fn () => $emitter->sendStream(200, $stream, ['Content-Length' => ['5']], 0));
+
+        self::assertSame('hello', $body);
+        self::assertNotContains(['header', 'Content-Length: 5', true], $events);
     }
 
     public function testForwardedResponsePreservesRepeatedHeadersAndReplacesItsMarker(): void

@@ -154,9 +154,10 @@ apply shared conventions once. Per-controller `using()` remains an explicit over
 The contract is constructed during declaration; its model is read only when binding
 a selected request after preceding Yii filters.
 
-Use `get(..., binary: true)` for binary success responses. Error mappings remain
-active. A route `body` closure can accept the default payload mapper as its second
-argument to retain configured naming and value conversions after changing structure.
+Use `get(..., binary: true)` for binary success responses. Strangler preserves
+`Content-Length` when it can verify that the upstream value matches the bytes it sends.
+Error mappings remain active. A route `body` closure can accept the default payload
+mapper as its second argument to retain configured naming and value conversions.
 
 The controller builder configures behavior for one feature:
 

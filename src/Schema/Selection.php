@@ -90,9 +90,12 @@ final readonly class Selection
     public function projection(array $context): ?array
     {
         $query = $context['query'] ?? [];
+        if (($query['with'] ?? null) === '') {
+            $query['with'] = [];
+        }
         $parser = Includes::all();
-        $requested = $parser->normalize($query['with'] ?? []);
-        $merged = $parser->normalize($query['merge_with'] ?? []);
+        $requested = $parser->normalize(self::expandShorthand($query['with'] ?? []));
+        $merged = $parser->normalize(self::expandShorthand($query['merge_with'] ?? []));
         if ($requested === null || $merged === null) {
             return null;
         }
@@ -109,6 +112,26 @@ final readonly class Selection
         return array_replace(
             $defaults ?? [], in_array($action, $this->mergeFor, true) ? $merged : [],
         );
+    }
+
+    /**
+     * Expand Yii's keyed string shorthand into a nested relation selection.
+     */
+    private static function expandShorthand(mixed $relations): mixed
+    {
+        if (! is_array($relations)) {
+            return $relations;
+        }
+
+        foreach ($relations as $name => $selection) {
+            if (is_string($name) && is_string($selection)) {
+                $relations[$name] = [$selection];
+            } elseif (is_array($selection)) {
+                $relations[$name] = self::expandShorthand($selection);
+            }
+        }
+
+        return $relations;
     }
 
     /**

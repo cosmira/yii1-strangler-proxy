@@ -25,6 +25,13 @@ final class HttpHeadersTest extends TestCase
         $_SERVER = $this->server;
     }
 
+    public function testConnectionNamedContentLengthIsRemovedEvenWhenItMatchesTheBody(): void
+    {
+        $headers = ['Connection' => ['keep-alive, content-length'], 'Content-Length' => ['3']];
+
+        self::assertSame([], HttpHeaders::response($headers, 3));
+    }
+
     public function testDefaultPolicyPassesRequestContextWithoutClientCredentials(): void
     {
         $_SERVER = [

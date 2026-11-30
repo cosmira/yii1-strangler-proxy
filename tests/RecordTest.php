@@ -74,6 +74,32 @@ final class RecordTest extends TestCase
         self::assertSame(['NAME' => 'Original', 'label' => 'Original'], $base(['name' => 'Original']));
     }
 
+    public function testDerivedFieldsCanReadTheRequestContextAfterMapping(): void
+    {
+        $record = Record::uppercase()->identifier('ITEM_ID')->afterUsing(
+            static function (array $mapped, array $raw, ?array $projection, array $context): array {
+                self::assertSame(['query' => ['fields' => ['NAME']]], $context);
+
+                return array_intersect_key($mapped, ['NAME' => true]);
+            },
+            withContext: true,
+        );
+
+        self::assertEquals(
+            (object) ['NAME' => 'Desk'],
+            $record((object) ['id' => 'record-1', 'name' => 'Desk'], ['query' => ['fields' => ['NAME']]]),
+        );
+    }
+
+    public function testExistingDerivedFieldCallbacksReceiveOnlyTheirOriginalArguments(): void
+    {
+        $record = Record::uppercase()->afterUsing(
+            static fn (array $mapped): array => $mapped + ['arguments' => func_num_args()],
+        );
+
+        self::assertSame(['NAME' => 'Desk', 'arguments' => 3], $record(['name' => 'Desk'], ['query' => []]));
+    }
+
     public function testNamesCallbacksAndSourceTypesArePreserved(): void
     {
         $record = Record::uppercase()->identifier('ITEM_ID')

@@ -58,8 +58,12 @@ final class Record
     /**
      * Ordered derived-field transforms after naming and related-record mapping.
      *
-     * @var list<Closure(array<array-key, mixed>,
-     *     array<array-key, mixed>, ?array<string, mixed>): array<array-key, mixed>>
+     * @var list<
+     *     array{Closure(array<array-key, mixed>, array<array-key, mixed>,
+     *         ?array<string, mixed>): array<array-key, mixed>, false}
+     *     |array{Closure(array<array-key, mixed>, array<array-key, mixed>,
+     *         ?array<string, mixed>, array<array-key, mixed>): array<array-key, mixed>, true}
+     * >
      */
     private array $finalizers = [];
 
@@ -241,13 +245,16 @@ final class Record
     /**
      * Append derived-field transforms after the related records have been mapped.
      *
-     * @param callable(array<array-key, mixed>,
-     *     array<array-key, mixed>, ?array<string, mixed>): array<array-key, mixed> $mapper
+     * @param ($withContext is true
+     *     ? callable(array<array-key, mixed>, array<array-key, mixed>, ?array<string, mixed>,
+     *         array<array-key, mixed>): array<array-key, mixed>
+     *     : callable(array<array-key, mixed>,
+     *         array<array-key, mixed>, ?array<string, mixed>): array<array-key, mixed>) $mapper
      */
-    public function afterUsing(callable $mapper): self
+    public function afterUsing(callable $mapper, bool $withContext = false): self
     {
         $copy = clone $this;
-        $copy->finalizers[] = Closure::fromCallable($mapper);
+        $copy->finalizers[] = $withContext ? [$mapper(...), true] : [$mapper(...), false];
 
         return $copy;
     }
@@ -294,8 +301,10 @@ final class Record
             );
         }
         $mapped = $this->mapRelations($mapped, $attributes, $context, $projection);
-        foreach ($this->finalizers as $finalize) {
-            $mapped = $finalize($mapped, $raw, $projection);
+        foreach ($this->finalizers as [$finalize, $withContext]) {
+            $mapped = $withContext
+                ? $finalize($mapped, $raw, $projection, $context)
+                : $finalize($mapped, $raw, $projection);
         }
 
         return $record instanceof stdClass ? (object) $mapped : $mapped;

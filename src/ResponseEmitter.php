@@ -53,7 +53,7 @@ final readonly class ResponseEmitter
      */
     public function send(int $status, string $body, array $headers, int $timeMs): void
     {
-        $this->headers($status, $headers, $timeMs);
+        $this->headers($status, $headers, $timeMs, strlen($body));
         echo $body;
         StranglerProxy::application()->end();
     }
@@ -66,7 +66,10 @@ final readonly class ResponseEmitter
     public function sendStream(
         int $status, StreamInterface $body, array $headers, int $timeMs,
     ): void {
-        $this->headers($status, $headers, $timeMs);
+        $length = isset(array_change_key_case($headers)['content-length'])
+            ? self::remainingLength($body)
+            : null;
+        $this->headers($status, $headers, $timeMs, $length);
         while (true) {
             $chunk = $body->read(65536);
             if ($chunk === '') {
@@ -81,14 +84,32 @@ final readonly class ResponseEmitter
     }
 
     /**
+     * A readable stream may not be able to report the current position.
+     */
+    private static function remainingLength(StreamInterface $body): ?int
+    {
+        $size = $body->isSeekable() ? $body->getSize() : null;
+        if ($size === null) {
+            return null;
+        }
+
+        try {
+            return max(0, $size - $body->tell());
+        } catch (RuntimeException) {
+            return null;
+        }
+    }
+
+    /**
      * Apply the same end-to-end header and diagnostic policy to both output paths.
      *
      * @param array<string, array<string>> $headers
      */
-    private function headers(int $status, array $headers, int $timeMs): void
+    private function headers(int $status, array $headers, int $timeMs, ?int $bodyLength): void
     {
+        $responseLength = $status < 200 || in_array($status, [204, 304], true) ? null : $bodyLength;
         $written = [];
-        foreach (HttpHeaders::response($headers) as $name => $values) {
+        foreach (HttpHeaders::response($headers, $responseLength) as $name => $values) {
             $normalized = strtolower($name);
             foreach ($values as $value) {
                 $replace = ! ($written[$normalized] ?? false);

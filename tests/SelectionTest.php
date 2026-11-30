@@ -27,6 +27,7 @@ final class SelectionTest extends TestCase
         foreach ([
             ['get', [], ['contacts' => [], 'status' => []]],
             ['get', ['with' => []], []],
+            ['get', ['with' => ''], []],
             ['get', ['with' => ['custom'], 'merge_with' => ['ignored']], ['contacts' => [], 'status' => [], 'custom' => []]],
             ['edit', ['with' => ['ignored']], ['native' => []]],
             ['delete', ['with' => ['ignored']], []],
@@ -64,5 +65,21 @@ final class SelectionTest extends TestCase
         $query = ['merge_with' => ['groups'], 'id' => 'item'];
         self::assertSame(['include' => 'contacts,groups'], $selection->query($query, ['action' => 'view'], Query::legacy(Fields::uppercase())));
         self::assertSame(['merge_with' => ['groups'], 'id' => 'item'], $query);
+    }
+
+    public function testKeyedWithValueSelectsOneChildRelation(): void
+    {
+        $selection = new Selection(defaults: static fn (): array => []);
+        $query = ['with' => ['perimeters', 'notification_recipient' => 'notification']];
+        $context = ['action' => 'get', 'query' => $query];
+
+        self::assertSame([
+            'perimeters'             => [],
+            'notification_recipient' => ['notification' => []],
+        ], $selection->projection($context));
+        self::assertSame(
+            ['include' => 'perimeters,notification_recipient', 'page' => 1, 'per_page' => 20],
+            $selection->query($query, $context, Query::legacy(Fields::uppercase())),
+        );
     }
 }

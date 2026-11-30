@@ -488,8 +488,11 @@ controller-backed children use their own configuration.
 For shared rules, put these differences in one controller contract. For an unusual
 envelope, `response(using: ...)` still accepts a `Response\JsonResource`
 configurator. It preserves previously declared naming and value differences.
-`configureRecord()` extends its existing record schema; a full custom record
-callback cannot be extended as a schema. `JsonResource::validateUsing()` adds a
+`configureRecord()` extends its existing record schema. A `Record::afterUsing()`
+callback receives the mapped record, the original record and the relation selection.
+Pass `withContext: true` to receive the request context as a fourth argument. A
+full custom record callback cannot be extended as a
+schema. `JsonResource::validateUsing()` adds a
 final generated-response check. Failures propagate without replaying HTTP or Yii.
 
 A route can declare its upstream success status, for example
@@ -586,7 +589,8 @@ The package knows no application-specific action names.
 
 - `replaceFor` uses native defaults even when `with` is present.
 - `emptyFor` selects no relations.
-- `extendFor` combines the listed defaults with `with`; explicit `with=[]` stays empty.
+- `extendFor` combines the listed defaults with `with`. An empty array or empty string
+  explicitly selects no relations.
 - Other actions use a nonempty `with`, otherwise native defaults. `merge_with` is
   appended to those defaults only for `mergeFor` actions, which default to `['view']`.
 

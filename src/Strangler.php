@@ -432,7 +432,9 @@ final class Strangler
      */
     public function jsonFields(array $fields): self
     {
-        $this->config['mappings']['jsonFields'] = new JsonFields($fields);
+        $mappings = $this->config['mappings'] ?? [];
+        $mappings['jsonFields'] = new JsonFields($fields);
+        $this->config['mappings'] = $mappings;
 
         return $this;
     }
@@ -871,7 +873,10 @@ final class Strangler
         $key = strtolower($action);
         $method = self::incomingMethod($incoming);
 
-        return $this->choose($key, $method, static fn (self $routes, array $form, array $query): ?self => $select($form, $query)?->register($routes, $key, $method),
+        return $this->choose(
+            $key, $method,
+            static fn (self $routes, array $form, array $query): ?self => $select($form, $query)
+                ?->register($routes, $key, $method),
         );
     }
 
@@ -898,9 +903,10 @@ final class Strangler
     public function build(): array
     {
         $routes = $this->routes;
-        if (isset($this->config['mappings']['jsonFields'])) {
+        $mappings = $this->config['mappings'] ?? [];
+        if (isset($mappings['jsonFields'])) {
             foreach ($routes as $action => $route) {
-                $routes[$action]['incoming'] ??= $route['method'];
+                $routes[$action] = $route + ['incoming' => $route['method']];
             }
         }
         $config = $this->routeConfiguration();
@@ -985,13 +991,15 @@ final class Strangler
                             "Choose one route or action for {$action} on the supplied builder.",
                         );
                     }
-                    if (isset($branch->routes[$action])) {
-                        if (isset($branch->routes[$action]['payloadReader'])) {
+                    $route = $branch->routes[$action] ?? null;
+                    if ($route !== null) {
+                        if (isset($route['payloadReader'])) {
                             throw new InvalidArgumentException(
-                                "The reader for {$action} must run before choosing a destination. Use request(reader: ...).",
+                                "The reader for {$action} must run before choosing a destination."
+                                .' Use request(reader: ...).',
                             );
                         }
-                        $branch->routes[$action]['incoming'] ??= $incoming;
+                        $branch->routes[$action] = $route + ['incoming' => $incoming];
                     }
 
                     return $branch;
@@ -1017,12 +1025,12 @@ final class Strangler
             return $this->withHooks($this->compiled());
         }
         $snapshot = clone $this;
+        $earlyOptions = ['feature', 'bypass', 'nativeQueryFilters', 'requiredActions'];
 
-        return array_intersect_key(
-            $this->config, array_fill_keys(['feature', 'bypass', 'nativeQueryFilters', 'requiredActions'], true),
-        ) + ['resolve' => static fn (CController $controller): array => $snapshot->bound(
-            $controller, $contract,
-        )];
+        return array_intersect_key($this->config, array_fill_keys($earlyOptions, true))
+            + ['resolve' => static fn (CController $controller): array => $snapshot->bound(
+                $controller, $contract,
+            )];
     }
 
     /**
@@ -1093,23 +1101,43 @@ final class Strangler
             return array_replace($this->config, ['mappings' => $mappings]);
         }
         if (! $this->isConventionEnabled && ! isset($this->config['controllerContract'])) {
-            $fieldSettings = [
-                $this->fields, $this->responseFields, $this->requestFields, $this->requestValues,
-                $this->responseValues, $this->filterAliases, $this->sortAliases,
-                $this->responseConfigurators, $this->relations, $this->excludedAttributes,
-                $this->optionalAttributes, $this->attributeMappers, $this->recordFinalizers,
-                $this->includes !== null, $this->queryAdapter !== null, $this->projection !== null,
-                $this->payloadAdapter !== null, $this->queryValues,
-                $this->selection !== null, $this->required,
-                $this->requestRules, $this->queryModifier,
-            ];
-            if (array_filter($fieldSettings) !== []) {
-                throw new InvalidArgumentException('Field mappings require a native identifier.');
-            }
+            $this->assertNoFieldMappings();
 
             return array_replace($this->config, array_filter(['mappings' => $mappings]));
         }
 
+        return $this->withConventions($mappings);
+    }
+
+    /**
+     * Reject record conventions without a native identifier declaration.
+     */
+    private function assertNoFieldMappings(): void
+    {
+        $fieldSettings = [
+            $this->fields, $this->responseFields, $this->requestFields, $this->requestValues,
+            $this->responseValues, $this->filterAliases, $this->sortAliases,
+            $this->responseConfigurators, $this->relations, $this->excludedAttributes,
+            $this->optionalAttributes, $this->attributeMappers, $this->recordFinalizers,
+            $this->includes !== null, $this->queryAdapter !== null, $this->projection !== null,
+            $this->payloadAdapter !== null, $this->queryValues,
+            $this->selection !== null, $this->required,
+            $this->requestRules, $this->queryModifier,
+        ];
+        if (array_filter($fieldSettings) !== []) {
+            throw new InvalidArgumentException('Field mappings require a native identifier.');
+        }
+    }
+
+    /**
+     * Combine record-based defaults with the application's explicit route mappings.
+     *
+     * @param Settings $mappings
+     *
+     * @return BoundConfig
+     */
+    private function withConventions(array $mappings): array
+    {
         $identifier = $this->nativeIdentifier();
         $record = $this->record($identifier, $this->config['controllerContract'] ?? null);
         $convention = $this->convention($identifier, $record);
@@ -1253,7 +1281,7 @@ final class Strangler
             requestFields: $this->requestFields,
             fields: $this->fields,
             requestValues: $this->requestValues,
-            resultUsing: $contract === null ? null : [$contract, 'responseResult'],
+            resultUsing: $contract === null ? null : $contract->responseResult(...),
             rules: $this->requestRules,
         );
     }
@@ -1273,7 +1301,7 @@ final class Strangler
             relations: array_replace($contract?->relations() ?? [], $this->relations),
             attributes: $contract === null ? [] : [$contract->responseAttributes(...)],
             after: $contract === null ? [] : [$contract->responseAfter(...)],
-            fieldsUsing: $contract === null ? null : [$contract, 'responseFields'],
+            fieldsUsing: $contract === null ? null : $contract->responseFields(...),
             controllerUsing: ControllerContract::responseRecord(...),
             rootCallbacks: [
                 'attributes' => $this->attributeMappers,
@@ -1290,8 +1318,8 @@ final class Strangler
     private function resource(Record $record, ?ControllerContract $contract): JsonResource
     {
         $projection = $this->projection
-            ?? ($this->selection === null ? null : [$this->selection, 'projection'])
-            ?? ($contract === null ? null : [$contract, 'responseProjection']);
+            ?? ($this->selection === null ? null : $this->selection->projection(...))
+            ?? ($contract === null ? null : $contract->responseProjection(...));
         $resource = JsonResource::make()->recordUsing($record);
         if ($projection !== null) {
             $resource = $resource->projectionUsing($projection);

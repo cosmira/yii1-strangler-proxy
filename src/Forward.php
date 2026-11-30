@@ -26,8 +26,9 @@ final readonly class Forward
      *
      * @param (callable(RouteOptions): mixed)|null $configure
      */
-    public static function get(string $path, ?int $expects = null, ?callable $configure = null): self
-    {
+    public static function get(
+        string $path, ?int $expects = null, ?callable $configure = null,
+    ): self {
         return self::route('GET', $path, expects: $expects, configure: $configure);
     }
 
@@ -63,15 +64,19 @@ final readonly class Forward
      * @param (callable(RouteOptions): mixed)|null $configure
      */
     public static function route(
-        string $method, string $path, ?array $payload = null, ?int $expects = null, array $parameters = [],
+        string $method, string $path, ?array $payload = null, ?int $expects = null,
+        array $parameters = [],
         ?callable $configure = null,
     ): self {
-        return new self(static fn (Strangler $routes, string $action, string $incoming): Strangler => $routes->route(
-            $action, $method, $path,
-            body: $payload === null ? null : static fn (): array => $payload,
-            parameters: $parameters === [] ? null : static fn (): array => $parameters,
-            expects: $expects, incoming: $incoming, configure: $configure,
-        ),
+        return new self(
+            static fn (
+                Strangler $routes, string $action, string $incoming,
+            ): Strangler => $routes->route(
+                $action, $method, $path,
+                body: $payload === null ? null : static fn (): array => $payload,
+                parameters: $parameters === [] ? null : static fn (): array => $parameters,
+                expects: $expects, incoming: $incoming, configure: $configure,
+            ),
         );
     }
 

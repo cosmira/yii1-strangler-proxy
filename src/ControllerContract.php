@@ -52,7 +52,9 @@ abstract class ControllerContract
      */
     public static function forModel(array $config): ?self
     {
-        return isset($config['mappings']['jsonFields'])
+        $mappings = $config['mappings'] ?? [];
+
+        return isset($mappings['jsonFields'])
             ? null : ($config['controllerContract'] ?? null);
     }
 

@@ -79,9 +79,7 @@ final readonly class JsonFields
             if ($name === null) {
                 continue;
             }
-            if (str_starts_with($this->fields[$name], 'bool') && in_array($value, [0, 1], true)) {
-                $value = (bool) $value;
-            }
+            $value = self::nativeValue($this->fields[$name], $value);
             if (array_key_exists($name, $record) && $record[$name] !== $value) {
                 return false;
             }
@@ -89,6 +87,15 @@ final readonly class JsonFields
         }
 
         return $this->project($record);
+    }
+
+    /**
+     * Interpret native integer toggles only for boolean fields.
+     */
+    private static function nativeValue(string $type, mixed $value): mixed
+    {
+        return str_starts_with($type, 'bool') && in_array($value, [0, 1], true)
+            ? (bool) $value : $value;
     }
 
     /**

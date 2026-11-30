@@ -18,7 +18,11 @@ use Closure;
  */
 final class RouteOptions
 {
-    /** @var Fallback|null */
+    /**
+     * Keep the action on Yii when the original query matches this condition.
+     *
+     * @var Fallback|null
+     */
     private ?Closure $fallback = null;
 
     /**
@@ -28,10 +32,27 @@ final class RouteOptions
      */
     private ?Closure $reader = null;
 
-    /** @internal */
-    public function __construct(private readonly Strangler $proxy, private readonly string $action) {}
+    /**
+     * Register overrides on the builder for the selected action only.
+     *
+     * @internal
+     */
+    public function __construct(
+        /**
+         * Own the route and its shared mappings.
+         */
+        private readonly Strangler $proxy,
+        /**
+         * Scope overrides to this native action name.
+         */
+        private readonly string $action,
+    ) {}
 
-    /** @param QueryMapper $mapper */
+    /**
+     * Translate native query parameters before sending the request upstream.
+     *
+     * @param QueryMapper $mapper
+     */
     public function query(array|callable $mapper): self
     {
         $this->proxy->mapQuery($mapper, [$this->action]);
@@ -39,7 +60,11 @@ final class RouteOptions
         return $this;
     }
 
-    /** @param ResponseMapper $mapper */
+    /**
+     * Adapt the upstream JSON success response to the native format.
+     *
+     * @param ResponseMapper $mapper
+     */
     public function response(callable $mapper): self
     {
         $this->proxy->mapJsonResponse($mapper, [$this->action]);
@@ -47,7 +72,11 @@ final class RouteOptions
         return $this;
     }
 
-    /** @param ResponseMapper $mapper */
+    /**
+     * Adapt upstream JSON errors to the native format.
+     *
+     * @param ResponseMapper $mapper
+     */
     public function errors(callable $mapper): self
     {
         $this->proxy->mapJsonErrors($mapper, [$this->action]);
@@ -55,7 +84,11 @@ final class RouteOptions
         return $this;
     }
 
-    /** @param array<string, string> $names */
+    /**
+     * Translate native multipart field names to their upstream equivalents.
+     *
+     * @param array<string, string> $names
+     */
     public function files(array $names): self
     {
         $this->proxy->mapFiles($names, [$this->action]);
@@ -75,7 +108,11 @@ final class RouteOptions
         return $this;
     }
 
-    /** @param callable(array<array-key, mixed>, CController): bool $condition */
+    /**
+     * Continue through Yii when this predicate matches the original query.
+     *
+     * @param callable(array<array-key, mixed>, CController): bool $condition
+     */
     public function fallbackWhen(callable $condition): self
     {
         $this->fallback = $condition(...);
@@ -84,6 +121,8 @@ final class RouteOptions
     }
 
     /**
+     * Supply the native fallback predicate when the route is compiled.
+     *
      * @internal
      *
      * @return Fallback|null

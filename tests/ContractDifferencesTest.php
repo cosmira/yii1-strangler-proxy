@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cosmira\Strangler\Tests;
 
+use Cosmira\Strangler\ControllerContract;
 use Cosmira\Strangler\Convention;
 use Cosmira\Strangler\InlineMapping;
 use Cosmira\Strangler\Schema\Fields;
@@ -11,10 +12,33 @@ use Cosmira\Strangler\Schema\Format;
 use Cosmira\Strangler\Schema\Mapping;
 use Cosmira\Strangler\Strangler;
 use InvalidArgumentException;
+use LogicException;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
+use Yii;
 
 final class ContractDifferencesTest extends TestCase
 {
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testApplicationContractDoesNotAutoloadYii(): void
+    {
+        self::assertFalse(class_exists(Yii::class, false));
+        $rejectYii = static function (string $class): void {
+            if ($class === Yii::class) {
+                throw new LogicException('Resolving the contract must not start Yii.');
+            }
+        };
+        spl_autoload_register($rejectYii, prepend: true);
+
+        try {
+            self::assertNull(ControllerContract::fromApplication());
+        } finally {
+            spl_autoload_unregister($rejectYii);
+        }
+    }
+
     public function testFilterValuesAreExpandedAfterNamesAndListsAreTranslated(): void
     {
         $builder = Strangler::proxy('records')->uppercase('RECORD_ID')

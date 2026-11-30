@@ -32,6 +32,11 @@ use Throwable;
 final readonly class UpstreamTransport
 {
     /**
+     * Preserve POST semantics when the native query includes a method override.
+     */
+    private const POST = 'POST';
+
+    /**
      * Configure the HTTP client, response output and elapsed-time clock.
      *
      * @param Closure(): float $clock
@@ -319,9 +324,9 @@ final readonly class UpstreamTransport
             'Accept'             => 'application/json',
         ]);
 
-        if ($method === 'POST' && array_key_exists('_method', $query)) {
+        if ($method === self::POST && array_key_exists('_method', $query)) {
             // Laravel reads the override header before the client's query parameter.
-            $headers['X-Http-Method-Override'] = 'POST';
+            $headers['X-Http-Method-Override'] = self::POST;
         }
 
         $options = [
@@ -335,7 +340,7 @@ final readonly class UpstreamTransport
             'connect_timeout'               => self::timeout($settings, 'connect_timeout', 3),
         ];
 
-        if (! in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
+        if (! in_array($method, [self::POST, 'PUT', 'PATCH', 'DELETE'], true)) {
             return $options;
         }
 

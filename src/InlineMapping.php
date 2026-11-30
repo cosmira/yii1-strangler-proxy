@@ -56,6 +56,11 @@ use UnexpectedValueException;
 final readonly class InlineMapping
 {
     /**
+     * Collection paging needs a read on both sides of the proxy.
+     */
+    private const GET = 'GET';
+
+    /**
      * Capture the configured handlers and original request values.
      *
      * @param Settings                              $mappings
@@ -248,8 +253,10 @@ final readonly class InlineMapping
         $collections = $this->mappings['completeCollections'] ?? [];
         $action = $this->context['action'];
         $size = $collections[$action] ?? null;
-        if (($size === null && ($action !== 'get' || ! isset($this->mappings['convention'])))
-            || ($this->context['method'] ?? '') !== 'GET' || ($this->context['requestMethod'] ?? '') !== 'GET') {
+        $conventionalList = $action === 'get' && isset($this->mappings['convention']);
+        if (($size === null && ! $conventionalList)
+            || ($this->context['method'] ?? '') !== self::GET
+            || ($this->context['requestMethod'] ?? '') !== self::GET) {
             return null;
         }
 
@@ -279,7 +286,7 @@ final readonly class InlineMapping
         }
         $mapper = $this->select($this->mappings['payload'] ?? []);
         $fields = $this->mappings['jsonFields'] ?? null;
-        if (in_array($this->context['method'] ?? null, ['GET', 'HEAD'], true)) {
+        if (in_array($this->context['method'] ?? null, [self::GET, 'HEAD'], true)) {
             $fields = null;
         }
         if ($mapper === null && $fields === null) {
@@ -290,6 +297,17 @@ final readonly class InlineMapping
         if ($fields !== null) {
             $mapped = $fields->payload($mapped);
         }
+
+        return self::encodePayload($mapped);
+    }
+
+    /**
+     * Validate mapped JSON before replacing the outgoing body.
+     *
+     * @return array{payload: array<array-key, mixed>, body: string}|false
+     */
+    private static function encodePayload(mixed $mapped): array|false
+    {
         if ($mapped === false) {
             return false;
         }

@@ -55,6 +55,9 @@ final class CollectionPages
          * Number of records requested in each upstream page.
          */
         private readonly int $pageSize,
+        /**
+         * Maximum number of records to return after applying the native offset.
+         */
         private readonly ?int $limit,
     ) {
         $this->page = intdiv($start, $pageSize) + 1;
@@ -67,23 +70,39 @@ final class CollectionPages
      */
     public static function fromQuery(array $query, ?int $pageSize): ?self
     {
-        $start = filter_var($query['start'] ?? 0, FILTER_VALIDATE_INT);
-        $limit = filter_var($query['limit'] ?? -1, FILTER_VALIDATE_INT);
-        if ($start === false || $start < -1 || $limit === false || $limit === 0 || $limit < -1) {
-            return null;
-        }
-        $start = max(0, $start);
-        if ($limit > 0) {
-            if ($start % $limit === 0) {
-                return null;
-            }
-            $pageSize = $limit;
-        }
-        if ($pageSize === null || intdiv($start, $pageSize) === PHP_INT_MAX) {
+        $start = self::coordinate($query['start'] ?? 0);
+        $limit = self::coordinate($query['limit'] ?? -1);
+        if ($start === null || $limit === null || $limit === 0) {
             return null;
         }
 
-        return new self($start, $pageSize, $limit === -1 ? null : $limit);
+        return self::window(max(0, $start), $limit, $pageSize);
+    }
+
+    /**
+     * Fetch additional pages only for an unlimited or unaligned native window.
+     */
+    private static function window(int $start, int $limit, ?int $pageSize): ?self
+    {
+        if ($limit > 0 && $start % $limit === 0) {
+            return null;
+        }
+        $size = $limit > 0 ? $limit : $pageSize;
+        if ($size === null || intdiv($start, $size) === PHP_INT_MAX) {
+            return null;
+        }
+
+        return new self($start, $size, $limit === -1 ? null : $limit);
+    }
+
+    /**
+     * Accept native pagination integers, including the -1 sentinel.
+     */
+    private static function coordinate(mixed $value): ?int
+    {
+        $number = filter_var($value, FILTER_VALIDATE_INT);
+
+        return $number === false || $number < -1 ? null : $number;
     }
 
     /**
@@ -153,7 +172,8 @@ final class CollectionPages
         $this->validatePage($json->meta ?? null, count($data));
         array_push($this->records, ...$data);
         $skip = $this->start % $this->pageSize;
-        if ($this->page < $this->lastPage && ($this->limit === null || count($this->records) - $skip < $this->limit)) {
+        $enoughRecords = $this->limit !== null && count($this->records) - $skip >= $this->limit;
+        if ($this->page < $this->lastPage && ! $enoughRecords) {
             $this->page++;
 
             return null;

@@ -15,25 +15,24 @@ use GuzzleHttp\Psr7\Utils;
 use InvalidArgumentException;
 use JsonException;
 use Psr\Http\Message\ResponseInterface;
-use Throwable;
 
 /**
  * @phpstan-import-type Config from Strangler
  * @phpstan-import-type Action from Strangler
  * @phpstan-import-type Choice from Strangler
  * @phpstan-import-type Route from Strangler
- * @phpstan-import-type Context from InlineMapping
- * @phpstan-import-type RequestValues from InlineMapping
+ * @phpstan-import-type PayloadReader from Strangler
+ * @phpstan-import-type Prepared from UpstreamRequest
  *
- * @phpstan-type Prepared array{
- *     outgoing: array{method: string, path: string, expects: int|null,
- *         query: array<array-key, mixed>, payload: array<array-key, mixed>, body: string|null},
- *     pathQuery: array<array-key, mixed>, routeId: mixed, parameters: array<string, int|string>
- * }
  * @phpstan-type Snapshot array{payload: array<array-key, mixed>, body: string|null}
  */
 final class StranglerProxy
 {
+    /**
+     * Log when the original request data keeps an action in Yii.
+     */
+    private const BYPASS_PAYLOAD = 'bypass_payload';
+
     /**
      * Send upstream attempts through the HTTP transport boundary.
      */
@@ -264,20 +263,34 @@ final class StranglerProxy
             return false;
         }
         $original = $payload ?? self::readPayload($controller, $config, $actionKey)['payload'];
-        if ($predicate !== null && $predicate($original, $actionKey, $_GET)) {
-            return true;
-        }
-        $method = self::application()->getRequest()->getRequestType();
-        foreach ($guards as $guard) {
-            if ($guard->bypass(
-                $original, $actionKey, $_GET, $method, $config['bodyIdentifier'] ?? null,
+        if (($predicate !== null && $predicate($original, $actionKey, $_GET))
+            || self::requestGuardMatches(
+                $guards, $original, $actionKey, $config['bodyIdentifier'] ?? null,
             )) {
-                return true;
-            }
+            return true;
         }
 
         return $contract !== null
             && self::hasNativeRelationWrite($controller, $contract, $config, $actionKey, $original);
+    }
+
+    /**
+     * Check the submitted fields against the configured native request guards.
+     *
+     * @param list<NativeRequestGuard> $guards
+     * @param array<array-key, mixed>  $payload
+     */
+    private static function requestGuardMatches(
+        array $guards, array $payload, string $action, ?string $identifier,
+    ): bool {
+        $method = self::application()->getRequest()->getRequestType();
+        foreach ($guards as $guard) {
+            if ($guard->bypass($payload, $action, $_GET, $method, $identifier)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -363,19 +376,7 @@ final class StranglerProxy
             : ($config['actionOptions'] ?? []);
         unset($bound['bypass'], $bound['nativeQueryFilters']);
 
-        $context = [
-            'action'        => $actionKey, 'query' => $_GET, 'payload' => null,
-            'method'        => $route['method'] ?? $route['incoming'],
-            'requestMethod' => self::application()->getRequest()->getRequestType(),
-        ];
-        if (! isset($route['method'])) {
-            $context['plainJson'] = true;
-        }
-        if (isset($bound['bodyIdentifier'])) {
-            $context['identifier'] = $bound['bodyIdentifier'];
-        }
-        $inline = isset($bound['mappings'])
-            ? new InlineMapping($bound['mappings'], $context) : null;
+        $inline = self::routeMapping($bound, $route, $actionKey);
 
         try {
             $original = self::readPayload(
@@ -388,16 +389,7 @@ final class StranglerProxy
             return true;
         }
         if (isset($route['choose'])) {
-            $selected = $route['choose']($original['payload'], $_GET);
-            if ($selected === null) {
-                YiiRuntime::logDecision($config, $actionKey, 'bypass_payload');
-
-                return false;
-            }
-
-            return $this->dispatch(
-                $controller, $selected->build()['config'], $actionKey, $original,
-            );
+            return $this->dispatchChoice($controller, $config, $actionKey, $route, $original);
         }
         if (isset($route['run'])) {
             return $this->runAction(
@@ -407,6 +399,50 @@ final class StranglerProxy
         }
 
         return $this->forward($controller, $bound, $actionKey, $route, $inline, $original);
+    }
+
+    /**
+     * Keep the outgoing route method and the actual Yii request method available to mappings.
+     *
+     * @param Config              $config
+     * @param Route|Action|Choice $route
+     */
+    private static function routeMapping(
+        array $config, array $route, string $action,
+    ): ?InlineMapping {
+        $context = [
+            'action'        => $action, 'query' => $_GET, 'payload' => null,
+            'method'        => $route['method'] ?? $route['incoming'],
+            'requestMethod' => self::application()->getRequest()->getRequestType(),
+        ];
+        if (! isset($route['method'])) {
+            $context['plainJson'] = true;
+        }
+        if (isset($config['bodyIdentifier'])) {
+            $context['identifier'] = $config['bodyIdentifier'];
+        }
+
+        return isset($config['mappings']) ? new InlineMapping($config['mappings'], $context) : null;
+    }
+
+    /**
+     * Dispatch the selected destination with the original request snapshot.
+     *
+     * @param Config   $config
+     * @param Choice   $route
+     * @param Snapshot $original
+     */
+    private function dispatchChoice(
+        CController $controller, array $config, string $action, array $route, array $original,
+    ): bool {
+        $selected = $route['choose']($original['payload'], $_GET);
+        if ($selected === null) {
+            YiiRuntime::logDecision($config, $action, self::BYPASS_PAYLOAD);
+
+            return false;
+        }
+
+        return $this->dispatch($controller, $selected->build()['config'], $action, $original);
     }
 
     /**
@@ -421,7 +457,7 @@ final class StranglerProxy
         array $route, array $payload, ?InlineMapping $inline,
     ): bool {
         if (self::actionIsNative($controller, $config, $action, $route, $payload)) {
-            YiiRuntime::logDecision($config, $action, 'bypass_payload');
+            YiiRuntime::logDecision($config, $action, self::BYPASS_PAYLOAD);
 
             return false;
         }
@@ -488,13 +524,13 @@ final class StranglerProxy
             );
         if ($nativeBypass
             || self::payloadIsNative($controller, $config, $actionKey, $payload, $contract)) {
-            YiiRuntime::logDecision($config, $actionKey, 'bypass_payload');
+            YiiRuntime::logDecision($config, $actionKey, self::BYPASS_PAYLOAD);
 
             return false;
         }
         $mapping = $inline?->withPayload($payload, $snapshot['body']);
 
-        $prepared = self::prepareRequest(
+        $prepared = UpstreamRequest::prepare(
             $controller, $config, $actionKey, $route, $snapshot, $mapping,
         );
         if ($prepared === false) {
@@ -527,7 +563,7 @@ final class StranglerProxy
         $outgoing = $prepared['outgoing'];
 
         try {
-            $outgoing['path'] = self::resolvePath(
+            $outgoing['path'] = UpstreamRequest::resolvePath(
                 $routeTemplate, $prepared['pathQuery'],
                 $outgoing['payload'], $prepared['routeId'], $prepared['parameters'],
             );
@@ -575,8 +611,11 @@ final class StranglerProxy
         ?string $incoming = null,
         ?array $snapshot = null,
     ): array {
-        $plain = isset($config['mappings']['jsonFields']);
-        $method = $incoming ?? $config['routes'][$actionKey]['method'] ?? null;
+        $mappings = $config['mappings'] ?? [];
+        $routes = $config['routes'] ?? [];
+        $route = $routes[$actionKey] ?? [];
+        $plain = isset($mappings['jsonFields']);
+        $method = $incoming ?? $route['method'] ?? null;
         if ($plain && in_array($method, ['GET', 'HEAD'], true)) {
             return ['payload' => [], 'body' => null];
         }
@@ -584,7 +623,28 @@ final class StranglerProxy
             return $plain && $snapshot['body'] !== null
                 ? self::plainJsonPayload($snapshot['body']) : $snapshot;
         }
-        $reader = $config['routes'][$actionKey]['payloadReader'] ?? $config['payloadReader'] ?? null;
+        $reader = $route['payloadReader'] ?? $config['payloadReader'] ?? null;
+        $native = self::nativePayload($controller, $config, $actionKey, $reader);
+        if ($native !== null) {
+            return $native;
+        }
+
+        $body = self::application()->getRequest()->getRawBody();
+
+        return $plain ? self::plainJsonPayload($body) : self::legacyJsonPayload($body);
+    }
+
+    /**
+     * Use configured Yii form readers before falling back to the raw JSON body.
+     *
+     * @param Config             $config
+     * @param PayloadReader|null $reader
+     *
+     * @return Snapshot|null
+     */
+    private static function nativePayload(
+        CController $controller, array $config, string $actionKey, ?callable $reader,
+    ): ?array {
         if ($reader === null && isset($config['controllerContract'])) {
             return [
                 'payload' => $config['controllerContract']->payload($controller),
@@ -596,14 +656,17 @@ final class StranglerProxy
             return ['payload' => $reader($controller, $actionKey), 'body' => null];
         }
 
-        if (YiiRuntime::fileMappings($config, $actionKey) !== null) {
-            return ['payload' => $_POST, 'body' => null];
-        }
+        return YiiRuntime::fileMappings($config, $actionKey) !== null
+            ? ['payload' => $_POST, 'body' => null] : null;
+    }
 
-        $body = self::application()->getRequest()->getRawBody();
-        if ($plain) {
-            return self::plainJsonPayload($body);
-        }
+    /**
+     * Decode the default JSON body while retaining the original bytes for forwarding.
+     *
+     * @return Snapshot
+     */
+    private static function legacyJsonPayload(string $body): array
+    {
         if (trim($body) === '') {
             return ['payload' => [], 'body' => $body];
         }
@@ -633,341 +696,10 @@ final class StranglerProxy
     }
 
     /**
-     * Substitute encoded request identifiers into a local upstream path.
-     *
-     * @param array<array-key, mixed>   $query
-     * @param array<array-key, mixed>   $body
-     * @param array<string, int|string> $parameters
-     */
-    private static function resolvePath(
-        string $pathTemplate,
-        array $query,
-        array $body,
-        mixed $routeId,
-        array $parameters = [],
-    ): string {
-        if (! str_starts_with($pathTemplate, '/') || str_starts_with($pathTemplate, '//')) {
-            throw new InvalidArgumentException('Strangler routes require one leading slash.');
-        }
-
-        $identifier = is_scalar($routeId) ? (string) $routeId : null;
-
-        $pattern = '/\{([^}]+)\}/';
-
-        return (string) preg_replace_callback($pattern, static function (array $matches) use (
-            $query,
-            $body,
-            $identifier,
-            $parameters,
-        ): string {
-            $placeholder = $matches[1];
-            $upper = strtoupper($placeholder);
-
-            $value = $parameters[$placeholder] ?? (
-                $placeholder === 'id' && $identifier !== null && $identifier !== ''
-                ? $identifier
-                : ($body[$placeholder] ?? $body[$upper]
-                    ?? $query[strtolower($placeholder)] ?? null));
-
-            if (! is_scalar($value) || trim((string) $value) === ''
-                || in_array((string) $value, ['.', '..'], true)) {
-                throw new InvalidArgumentException('Missing Strangler route parameter.');
-            }
-
-            return rawurlencode((string) $value);
-        }, $pathTemplate);
-    }
-
-    /**
      * Require the web application used by this Yii controller adapter.
      */
     public static function application(): CWebApplication
     {
         return YiiRuntime::application();
-    }
-
-    /**
-     * Prefer the request identifier before the original body identifier.
-     *
-     * @param array<array-key, mixed> $payload
-     * @param Config                  $config
-     */
-    private static function routeIdentifier(mixed $id, array $payload, array $config): mixed
-    {
-        $missingId = $id === null || $id === '';
-        if ($missingId && isset($config['bodyIdentifier'])) {
-            return $payload[$config['bodyIdentifier']] ?? null;
-        }
-
-        return $id;
-    }
-
-    /**
-     * Adapt the request contract and preserve original values for route substitution.
-     *
-     * @param Config                                                     $config
-     * @param Route                                                      $route
-     * @param array{payload: array<array-key, mixed>, body: string|null} $snapshot
-     *
-     * @return Prepared|false
-     */
-    private static function prepareRequest(
-        CController $controller,
-        array $config,
-        string $actionKey,
-        array $route,
-        array $snapshot,
-        ?InlineMapping $inline,
-    ): array|false {
-        $select = $route['request'] ?? null;
-        if ($select === null) {
-            return self::prepareValues(
-                $controller, $config, $actionKey, $route, $snapshot, $inline,
-            );
-        }
-        $row = $select($snapshot['payload']);
-        if ($row === false || NativeRequestGuard::hasConflictingIdentity(
-            $row, $_GET, $config['bodyIdentifier'] ?? null,
-        )) {
-            return false;
-        }
-
-        return self::prepareValues(
-            $controller, $config, $actionKey, $route,
-            ['payload' => $row, 'body' => null], $inline?->withPayload($row),
-        );
-    }
-
-    /**
-     * Resolve route values and translate the selected input to an upstream request.
-     *
-     * @param Config                                                     $config
-     * @param Route                                                      $route
-     * @param array{payload: array<array-key, mixed>, body: string|null} $snapshot
-     *
-     * @return Prepared|false
-     */
-    private static function prepareValues(
-        CController $controller,
-        array $config,
-        string $actionKey,
-        array $route,
-        array $snapshot,
-        ?InlineMapping $inline,
-    ): array|false {
-        $bound = self::bodyBindings($route['fromBody'] ?? [], $snapshot, $inline);
-        if ($bound === false) {
-            return false;
-        }
-        $payload = $snapshot['payload'];
-        $context = $inline?->context() ?? [
-            'action' => $actionKey, 'query' => $_GET, 'payload' => $payload,
-        ];
-        $parameters = self::routeParameters(
-            $controller, $config, $route, $context, $bound['parameters'],
-        );
-        if ($parameters === false) {
-            return false;
-        }
-        $request = self::application()->getRequest();
-        $query = $_GET;
-        unset($query['r']);
-
-        $routeId = self::routeIdentifier($request->getParam('id'), $payload, $config);
-        $mapped = self::requestValues(
-            $config, $actionKey, $route['path'], $query, $snapshot, $inline, $bound['payload'],
-        );
-        if ($mapped === false) {
-            return false;
-        }
-
-        $pathQuery = array_replace(
-            array_change_key_case($query),
-            array_change_key_case($mapped['query']),
-        );
-
-        return [
-            'outgoing' => [
-                'method'       => strtoupper($route['method']),
-                'expects'      => $route['expects'] ?? null,
-                'path'         => $route['path'],
-                'query'        => $mapped['query'],
-                'payload'      => $mapped['payload'],
-                'body'         => $mapped['body'],
-            ],
-            'pathQuery'  => $pathQuery,
-            'routeId'    => $routeId,
-            'parameters' => $parameters,
-        ];
-    }
-
-    /**
-     * Bind declared route values without rewriting untouched request bodies.
-     *
-     * @param array<string, string|list<string>>                         $bindings
-     * @param array{payload: array<array-key, mixed>, body: string|null} $snapshot
-     *
-     * @return array{
-     *     parameters: array<string, int|string>, payload: array<array-key, mixed>|\stdClass|null
-     * }|false
-     */
-    private static function bodyBindings(
-        array $bindings, array $snapshot, ?InlineMapping $inline,
-    ): array|false {
-        if ($bindings === []) {
-            return ['parameters' => [], 'payload' => null];
-        }
-
-        return $inline?->bindBodyParameters($bindings, $snapshot['payload'])
-            ?? BodyParameters::resolve(
-                $bindings,
-                BodyParameters::source($snapshot['payload'], $snapshot['body']),
-            );
-    }
-
-    /**
-     * Keep native lookup results separate from transmitted query and body values.
-     *
-     * @param Config                    $config
-     * @param Route                     $route
-     * @param Context                   $context
-     * @param array<string, int|string> $bound
-     *
-     * @return array<string, int|string>|false
-     */
-    private static function routeParameters(
-        CController $controller, array $config, array $route, array $context, array $bound,
-    ): array|false {
-        $resolver = $config['routeParameters'] ?? null;
-        $resolved = self::mergeRouteParameters([], $resolver === null ? [] : $resolver($context));
-        if ($resolved === false) {
-            return false;
-        }
-        $routeResolver = $route['parameters'] ?? null;
-        if ($routeResolver !== null) {
-            $resolved = self::mergeRouteParameters(
-                $resolved, $routeResolver($context['query'], $context['payload'] ?? []),
-            );
-            if ($resolved === false) {
-                return false;
-            }
-        }
-        $native = self::nativeParentParameters($controller, $config, $route, $context);
-        if ($native === false) {
-            return false;
-        }
-        $parameters = self::mergeRouteParameters($bound, $native);
-
-        return $parameters === false ? false : self::mergeRouteParameters($parameters, $resolved);
-    }
-
-    /**
-     * Resolve scoped ownership only when the selected outgoing route requires it.
-     *
-     * @param Config  $config
-     * @param Route   $route
-     * @param Context $context
-     *
-     * @return array<string, int|string>|false
-     */
-    private static function nativeParentParameters(
-        CController $controller, array $config, array $route, array $context,
-    ): array|false {
-        $parent = $config['nativeParent'] ?? null;
-        if ($parent === null || ! str_contains($route['path'], '{'.strtolower($parent).'}')) {
-            return [];
-        }
-        $contract = $config['controllerContract']
-            ?? throw new InvalidArgumentException('within() requires a controller contract.');
-
-        return $contract->parentParameters(
-            $controller, $parent, $context['query'], $context['payload'] ?? [],
-            $config['bodyIdentifier'] ?? null,
-        );
-    }
-
-    /**
-     * Merge declared and native route values without hiding conflicting identifiers.
-     *
-     * @param array<string, int|string>  $bound
-     * @param array<string, mixed>|false $resolved
-     *
-     * @return array<string, int|string>|false
-     */
-    private static function mergeRouteParameters(array $bound, array|false $resolved): array|false
-    {
-        if ($resolved === false) {
-            return false;
-        }
-        $parameters = $bound;
-        foreach ($resolved as $name => $value) {
-            if (! self::validRouteParameter($value)
-                || (isset($bound[$name]) && (string) $bound[$name] !== (string) $value)) {
-                return false;
-            }
-            $parameters[$name] = $value;
-        }
-
-        return $parameters;
-    }
-
-    /**
-     * Reject values that cannot identify one safe route segment.
-     *
-     * @phpstan-assert-if-true int|string $value
-     */
-    private static function validRouteParameter(mixed $value): bool
-    {
-        return (is_string($value) || is_int($value))
-            && ! in_array((string) $value, ['', '.', '..'], true);
-    }
-
-    /**
-     * Adapt original values through the configured contract boundary.
-     *
-     * @param Config                                                     $config
-     * @param array<array-key, mixed>                                    $query
-     * @param array{payload: array<array-key, mixed>, body: string|null} $snapshot
-     * @param array<array-key, mixed>|\stdClass|null                     $remaining
-     *
-     * @return RequestValues|false
-     */
-    private static function requestValues(
-        array $config,
-        string $actionKey,
-        string $path,
-        array $query,
-        array $snapshot,
-        ?InlineMapping $inline,
-        array|\stdClass|null $remaining,
-    ): array|false {
-        $requestSnapshot = $snapshot;
-        if ($remaining !== null && $inline === null) {
-            $requestSnapshot = [
-                'payload' => (array) $remaining,
-                'body'    => json_encode(
-                    $remaining, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION,
-                ),
-            ];
-        }
-        if ($inline !== null) {
-            try {
-                return $inline->request(
-                    $query, $requestSnapshot['payload'], $requestSnapshot['body'], $remaining,
-                );
-            } catch (Throwable $exception) {
-                YiiRuntime::logRejection($config, $actionKey, $path, 'request_adaptation_failure');
-
-                throw $exception;
-            }
-        }
-        $body = $requestSnapshot['body'];
-        if ($body !== null && trim($body) === '') {
-            $body = '[]';
-        }
-
-        return [
-            'query' => $query, 'payload' => $requestSnapshot['payload'], 'body' => $body,
-        ];
     }
 }

@@ -9,7 +9,6 @@
     "logs": {
         "text": "infection.log",
         "summary": "infection-summary.log",
-        "json": "infection-results.json",
         "perMutator": "infection-per-mutator.log"
     },
     "mutators": {

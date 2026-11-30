@@ -15,8 +15,10 @@ use stdClass;
 /**
  * Callable Yii-style resource configuration for Strangler::mapJsonResponse().
  *
- * @phpstan-type BodyModifier callable(mixed, array{action: string, status: int, query?: array<array-key, mixed>,
- *     payload?: array<array-key, mixed>|null, identifier?: string}): mixed
+ * @phpstan-type BodyModifier callable(mixed, array{
+ *     action: string, status: int, query?: array<array-key, mixed>,
+ *     payload?: array<array-key, mixed>|null, identifier?: string
+ * }): mixed
  * @phpstan-type ProjectionContext array{action: string, query?: array<array-key, mixed>}
  */
 final class JsonResource

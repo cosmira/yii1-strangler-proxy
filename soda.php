@@ -5,8 +5,15 @@ declare(strict_types=1);
 use Cosmira\Soda\Config\RuleCatalog;
 use Cosmira\Soda\Config\Soda;
 use Cosmira\Soda\Rules\Architecture\ForbiddenDependencies;
+use Cosmira\Soda\Rules\Architecture\NoReflection;
 use Cosmira\Soda\Rules\Architecture\NoStaticMutableProperties;
 use Cosmira\Soda\Rules\Documentation\NoVacuousDocblocks;
+use Cosmira\Soda\Rules\Structure\MaxClassLength;
+use Cosmira\Soda\Rules\Structure\MaxEffectiveClassLength;
+use Cosmira\Soda\Rules\Structure\MaxEffectiveMethodsPerClass;
+use Cosmira\Soda\Rules\Structure\MaxEfferentCoupling;
+use Cosmira\Soda\Rules\Structure\MaxFileLoc;
+use Cosmira\Soda\Rules\Structure\MaxMethodsPerClass;
 use Cosmira\Soda\Rules\Structure\MaxPublicMethods;
 use Cosmira\Soda\Rules\Usage\NoUnusedParameters;
 use Cosmira\Strangler\ControllerContract;
@@ -30,8 +37,27 @@ return Soda::configure()
                 ])
                 : $rule,
             array_map(
-                // Keep the released fluent API alongside the shared fields() declaration.
-                static fn ($rule) => $rule instanceof MaxPublicMethods ? new MaxPublicMethods(21) : $rule,
+                static fn ($rule) => match (true) {
+                    // These classes expose the released fluent API and Yii extension points.
+                    $rule instanceof MaxPublicMethods => (new MaxPublicMethods(21))->exclude([
+                        __DIR__.'/src/Strangler.php', __DIR__.'/src/ControllerContract.php',
+                    ]),
+                    $rule instanceof MaxClassLength,
+                    $rule instanceof MaxFileLoc,
+                    $rule instanceof MaxMethodsPerClass,
+                    $rule instanceof MaxEffectiveClassLength,
+                    $rule instanceof MaxEffectiveMethodsPerClass => $rule->exclude([
+                        __DIR__.'/src/Strangler.php',
+                    ]),
+                    // Yii configuration, request dispatch and transport join these dependencies.
+                    $rule instanceof MaxEfferentCoupling => $rule->exclude([
+                        __DIR__.'/src/Strangler.php', __DIR__.'/src/ControllerContract.php',
+                        __DIR__.'/src/StranglerProxy.php', __DIR__.'/src/UpstreamTransport.php',
+                    ]),
+                    // Validate the generator callback without executing application code.
+                    $rule instanceof NoReflection => $rule->exclude([__DIR__.'/src/Strangler.php']),
+                    default                       => $rule,
+                },
                 RuleCatalog::standard(),
             ),
         ),

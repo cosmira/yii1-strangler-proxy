@@ -278,20 +278,11 @@ final class Query
             unset($values['start'], $values['limit']);
         }
 
-        try {
-            $filters = $this->filterFields
-                ?? $this->convention->filters(self::names(self::keys($values['filter'] ?? [])));
-            $sorts = $this->sortFields
-                ?? $this->convention->sorts(self::names(self::keys($values['sort'] ?? [])));
-            $includes = $this->includeNames($values['with'] ?? []);
-        } catch (InvalidArgumentException) {
-            return false;
-        }
         $native = array_intersect_key($values, array_flip([
-            'id', 'r', 'filter', 'sort', 'with', 'start', 'limit', 'fields', 'without', 'merge_with', 'data',
+            'id', 'r', 'filter', 'sort', 'with', 'start', 'limit',
+            'fields', 'without', 'merge_with', 'data',
         ]));
-        $mapped = Mapping::legacyQuery($native, $filters, $sorts,
-            $includes, $this->defaultLimit, $this->maxLimit);
+        $mapped = $this->mapNativeQuery($native);
         if ($mapped === false) {
             return false;
         }
@@ -304,6 +295,33 @@ final class Query
         }
 
         return $mapped + array_diff_key($values, $native);
+    }
+
+    /**
+     * Resolve names for native filters, sorts and includes before mapping their values.
+     *
+     * @param array<array-key, mixed> $native
+     *
+     * @return array{
+     *     filter?: array<string, string|int|float|bool>, sort?: string, include?: string,
+     *     page: int, per_page: int
+     * }|false
+     */
+    private function mapNativeQuery(array $native): array|false
+    {
+        try {
+            $filters = $this->filterFields
+                ?? $this->convention->filters(self::names(self::keys($native['filter'] ?? [])));
+            $sorts = $this->sortFields
+                ?? $this->convention->sorts(self::names(self::keys($native['sort'] ?? [])));
+            $includes = $this->includeNames($native['with'] ?? []);
+        } catch (InvalidArgumentException) {
+            return false;
+        }
+
+        return Mapping::legacyQuery(
+            $native, $filters, $sorts, $includes, $this->defaultLimit, $this->maxLimit,
+        );
     }
 
     /**

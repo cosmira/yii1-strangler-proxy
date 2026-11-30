@@ -70,8 +70,9 @@ final class Json
     /**
      * Attribute an upstream validation error to a field or row in a compound form.
      */
-    public static function scopeValidationErrors(ResponseInterface $response, string $scope): ResponseInterface
-    {
+    public static function scopeValidationErrors(
+        ResponseInterface $response, string $scope,
+    ): ResponseInterface {
         if ($response->getStatusCode() !== 422) {
             return $response;
         }

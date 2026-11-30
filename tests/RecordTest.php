@@ -76,19 +76,19 @@ final class RecordTest extends TestCase
 
     public function testDerivedFieldsCanReadTheRequestContextAfterMapping(): void
     {
-        $record = Record::uppercase()->identifier('ITEM_ID')->afterUsing(
-            static function (array $mapped, array $raw, ?array $projection, array $context): array {
-                self::assertSame(['query' => ['fields' => ['NAME']]], $context);
+        $base = Record::uppercase()->identifier('ITEM_ID');
+        $mapper = static function (array $mapped, array $raw, ?array $projection, array $context): array {
+            self::assertSame(['query' => ['fields' => ['NAME']]], $context);
 
-                return array_intersect_key($mapped, ['NAME' => true]);
-            },
-            withContext: true,
-        );
+            return array_intersect_key($mapped, ['NAME' => true]);
+        };
 
-        self::assertEquals(
-            (object) ['NAME' => 'Desk'],
-            $record((object) ['id' => 'record-1', 'name' => 'Desk'], ['query' => ['fields' => ['NAME']]]),
-        );
+        foreach ([$base->afterWithContext($mapper), $base->afterUsing($mapper, withContext: true)] as $record) {
+            self::assertEquals(
+                (object) ['NAME' => 'Desk'],
+                $record((object) ['id' => 'record-1', 'name' => 'Desk'], ['query' => ['fields' => ['NAME']]]),
+            );
+        }
     }
 
     public function testExistingDerivedFieldCallbacksReceiveOnlyTheirOriginalArguments(): void

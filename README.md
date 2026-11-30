@@ -1,6 +1,6 @@
 # Yii 1 Strangler Proxy
 
-Documentation for **9.x**. [Upgrading from 8.4](docs/compatibility.md#upgrade-from-84).
+Documentation for **9.7**. [Upgrading from 8.4](docs/compatibility.md#upgrade-from-84).
 
 [![Tests][tests-badge]][tests-workflow]
 [![PHP 8.2–8.5][php-badge]](composer.json)
@@ -16,6 +16,7 @@ mapping, and selected multipart uploads.
 
 - [Installation](#installation)
 - [Forward your first action](#forward-your-first-action)
+- [Configure each action where you declare it](#configure-each-action-where-you-declare-it)
 - [Read and save a JSON object](#read-and-save-a-json-object)
 - [Choose a route from the submitted form](#choose-a-route-from-the-submitted-form)
 - [Save one form through two REST endpoints](#save-one-form-through-two-rest-endpoints)
@@ -29,7 +30,7 @@ mapping, and selected multipart uploads.
 Install the package in your Yii application:
 
 ```shell
-composer require cosmira/yii1-strangler-proxy:^9.2
+composer require cosmira/yii1-strangler-proxy:^9.7
 ```
 
 Load Composer's `vendor/autoload.php` before the Yii bootstrap. Commit your
@@ -88,6 +89,43 @@ Expect the backend body `{"ID":42,"NAME":"Desk"}`, its status, and `X-Strangler:
 Set `params.strangler.features.catalog` to `false` and repeat: Yii should run `actionView()` instead.
 Use an HTTP(S) origin for `base_uri`, without a path, query, or credentials.
 Put the backend path in each route.
+
+## Configure each action where you declare it
+
+Put settings for one endpoint in its `configure:` callback. Use
+`singleResponse()` for a JSON result that fits in one response, such as a search
+result with separate groups and contacts. Use `asBinary()` for photos, downloads,
+and other file responses.
+
+```php
+use Cosmira\Strangler\RouteOptions;
+use Cosmira\Strangler\Strangler;
+
+Strangler::proxy('directory')
+    ->requireForwarding()
+    ->get(
+        'search',
+        '/api/directory/groups/tree/search',
+        expects: 200,
+        configure: static fn (RouteOptions $route) => $route->singleResponse(),
+    )
+    ->get(
+        'image',
+        '/api/directory/people/{person_id}/photo',
+        expects: 200,
+        configure: static fn (RouteOptions $route) => $route->asBinary(),
+    )
+    ->build();
+```
+
+`singleResponse()` skips automatic page collection and still applies JSON mapping.
+`asBinary()` streams the success body and keeps query and error mapping. Chain
+`query()`, `response()`, or `errors()` on `RouteOptions` when the action needs
+its own mapping.
+
+Use `requireForwarding()` on a proxy whose declared actions belong to the backend
+while the feature is enabled. If forwarding would fall back to Yii before the
+first upstream request, the client receives HTTP 500 with `strangler_native_fallback`.
 
 ## Read and save a JSON object
 
@@ -184,18 +222,22 @@ position in a 422 response.
 
 ## Apply the controller contract to a composed action
 
-If the controller has a model-based contract, add `checkNative: true` to give a
-composed action the same native bypass and nested-write checks as a regular route.
-Declare which nested fields the action handles.
+Use `Forward::guardedSequence()` when a selected sequence must run the same native
+bypass and nested-write checks as a regular route. Register a model-based controller
+contract and declare which nested fields the action handles.
 
 ```php
+use Cosmira\Strangler\Forward;
+use Cosmira\Strangler\Strangler;
+
 Strangler::proxy('catalog')
     ->request(relations: ['labels'], actions: ['edit'])
-    ->action('edit', 'PUT', $this->saveItemAndLabels(...), checkNative: true)
+    ->select('edit', 'PUT', fn () => Forward::guardedSequence($this->saveItemAndLabels(...)))
     ->build();
 ```
 
 A form with another native relation stays in Yii before any backend call.
+With `requireForwarding('edit')`, the same rejection returns `strangler_native_fallback`.
 Use `request(before: ...)` for application checks that must run before the first
 write. If a `choose()` selector selects this action, the contract checks run on
 the original form after selection. Keep selectors free of writes.
@@ -315,7 +357,7 @@ The [catalog example](examples/catalog/README.md) runs Yii and a backend against
 one SQLite dataset. It requires `pdo_sqlite`:
 
 ```shell
-git clone --branch 9.3.0 --depth 1 https://github.com/cosmira/yii1-strangler-proxy.git
+git clone --branch 9.7.0 --depth 1 https://github.com/cosmira/yii1-strangler-proxy.git
 cd yii1-strangler-proxy
 composer install
 composer example:verify
@@ -338,8 +380,8 @@ Backend Set-Cookie headers are removed.
 returns `503`, even if the backend committed a write. Follow the
 [operations guide](docs/operations.md) for uncertain outcomes.
 
-For files, use [`mapFiles()`](docs/api-adaptation.md#file-uploads). Large uploads
-require cURL for bounded PHP memory; binary downloads must bypass JSON mapping.
+For uploads, use [`files()`](docs/api-adaptation.md#file-uploads) in the route's
+`configure:` callback. Large uploads require cURL for bounded PHP memory.
 See [file performance](docs/performance.md) for buffering limits and measurements.
 
 ## Documentation

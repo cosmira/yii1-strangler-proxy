@@ -33,6 +33,16 @@ final class RouteOptions
     private ?Closure $reader = null;
 
     /**
+     * Keep encoded file or image bytes intact on success.
+     */
+    private bool $binary = false;
+
+    /**
+     * Allow a non-paginated JSON response for a native collection action.
+     */
+    private bool $single = false;
+
+    /**
      * Register overrides on the builder for the selected action only.
      *
      * @internal
@@ -70,6 +80,46 @@ final class RouteOptions
         $this->proxy->mapJsonResponse($mapper, [$this->action]);
 
         return $this;
+    }
+
+    /**
+     * Preserve binary success bodies while keeping query and error mappings.
+     */
+    public function asBinary(): self
+    {
+        $this->binary = true;
+
+        return $this;
+    }
+
+    /**
+     * Read the endpoint once, even when the native action normally collects pages.
+     */
+    public function singleResponse(): self
+    {
+        $this->single = true;
+
+        return $this;
+    }
+
+    /**
+     * Exclude this route from the controller's default JSON response mapper.
+     *
+     * @internal
+     */
+    public function usesBinaryResponse(): bool
+    {
+        return $this->binary;
+    }
+
+    /**
+     * Skip collection decoding for an endpoint whose body is never a paginator.
+     *
+     * @internal
+     */
+    public function usesSingleResponse(): bool
+    {
+        return $this->single || $this->binary;
     }
 
     /**

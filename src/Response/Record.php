@@ -260,6 +260,17 @@ final class Record
     }
 
     /**
+     * Append a derived-field transform that also uses the original request context.
+     *
+     * @param callable(array<array-key, mixed>, array<array-key, mixed>,
+     *     ?array<string, mixed>, array<array-key, mixed>): array<array-key, mixed> $mapper
+     */
+    public function afterWithContext(callable $mapper): self
+    {
+        return $this->afterUsing($mapper, withContext: true);
+    }
+
+    /**
      * Map a root record while preserving its array or JSON-object shape.
      *
      * @param array<array-key, mixed>|stdClass $record

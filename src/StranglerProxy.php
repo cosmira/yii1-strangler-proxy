@@ -418,6 +418,9 @@ final class StranglerProxy
         if (! isset($route['method'])) {
             $context['plainJson'] = true;
         }
+        if ($route['singleResponse'] ?? false) {
+            $context['singleResponse'] = true;
+        }
         if (isset($config['bodyIdentifier'])) {
             $context['identifier'] = $config['bodyIdentifier'];
         }

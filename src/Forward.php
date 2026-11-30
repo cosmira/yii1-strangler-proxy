@@ -99,6 +99,17 @@ final readonly class Forward
     }
 
     /**
+     * Check the native controller contract before running the first step.
+     *
+     * @param ActionHandler       $requests
+     * @param ResponseMapper|null $errors
+     */
+    public static function guardedSequence(callable $requests, ?callable $errors = null): self
+    {
+        return self::sequence($requests, checkNative: true, errors: $errors);
+    }
+
+    /**
      * Attach the destination to the action selected for this request.
      *
      * @internal

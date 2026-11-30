@@ -30,7 +30,7 @@ use UnexpectedValueException;
  *     action: string, query: array<array-key, mixed>, payload: array<array-key, mixed>|null,
  *     identifier?: string, responseFields?: array<string, string>,
  *     errorFields?: array<string, string>,
- *     method?: string, requestMethod?: string, plainJson?: true
+ *     method?: string, requestMethod?: string, plainJson?: true, singleResponse?: true
  * }
  * @phpstan-type QueryMapper array<array-key, string>|callable(
  *     array<array-key, mixed>, Context
@@ -250,6 +250,10 @@ final readonly class InlineMapping
      */
     public function collection(): ?CollectionPages
     {
+        if ($this->context['singleResponse'] ?? false) {
+            return null;
+        }
+
         $collections = $this->mappings['completeCollections'] ?? [];
         $action = $this->context['action'];
         $size = $collections[$action] ?? null;

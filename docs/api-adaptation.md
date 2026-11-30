@@ -335,6 +335,20 @@ the request context. It returns the final PSR-7 response. HTTP errors still use
 the error mapper. Throw `InvalidUpstreamResponse` if a successful reply lacks
 the operation result needed by the legacy client.
 
+Use `singleResponse()` for a JSON result that fits in one response. It keeps
+query and response mapping and bypasses page collection for that route.
+
+```php
+Forward::get('/tree/search', expects: 200, configure: fn (RouteOptions $route) => $route
+    ->singleResponse()
+    ->query($this->searchQuery(...))
+    ->response($this->treeSearch(...)));
+```
+
+Use [`asBinary()`](../README.md#configure-each-action-where-you-declare-it) for
+file and image responses. Strangler skips JSON success mapping and page
+collection. Query and error mapping still apply.
+
 ### Change query and response structures
 
 Use ordinary PHP for differences beyond field names. A query modifier receives
@@ -490,9 +504,9 @@ envelope, `response(using: ...)` still accepts a `Response\JsonResource`
 configurator. It preserves previously declared naming and value differences.
 `configureRecord()` extends its existing record schema. A `Record::afterUsing()`
 callback receives the mapped record, the original record and the relation selection.
-Pass `withContext: true` to receive the request context as a fourth argument. A
-full custom record callback cannot be extended as a
-schema. `JsonResource::validateUsing()` adds a
+Use `Record::afterWithContext()` when the callback also needs the
+request context as a fourth argument. A full custom record callback cannot
+be extended as a schema. `JsonResource::validateUsing()` adds a
 final generated-response check. Failures propagate without replaying HTTP or Yii.
 
 A route can declare its upstream success status, for example
@@ -709,12 +723,9 @@ By default the backend primary key is `id`. To use database field names, include
 The declared primary-key mapping also applies to related records without database queries.
 
 Each related controller supplies its own model and primary key when its response
-schema is needed. Mark a binary GET route with
-`get('image', '/people/{person_id}/photo', binary: true)`. It opts out of automatic
-success JSON mapping for that action. Request, query,
-field aliases and error handling still apply. This preserves binary bytes without treating malformed JSON
-on ordinary routes as a binary response. Existing exclusions through `using()`
-and `uppercase()` remain supported.
+schema is needed. Use `RouteOptions::asBinary()` in the
+[route declaration](../README.md#configure-each-action-where-you-declare-it) to
+stream file and image responses without JSON success mapping.
 
 Automatic binding requires one nonempty string primary key. For a different API
 identifier or a composite-key model, declare the API identifier explicitly with
@@ -1071,8 +1082,14 @@ enabled. Pass action names to apply it to specific declarations or omit the
 names to require forwarding for every route and action on that proxy.
 
 ```php
+use Cosmira\Strangler\RouteOptions;
+
 Strangler::proxy('directory')
-    ->get('image', '/api/people/{person_id}/photo', binary: true, incoming: 'GET')
+    ->get(
+        'image',
+        '/api/people/{person_id}/photo',
+        configure: static fn (RouteOptions $route) => $route->asBinary(),
+    )
     ->requireForwarding('image')
     ->build();
 ```
@@ -1197,11 +1214,10 @@ action needs several existing REST endpoints. The callback receives the configur
 `StranglerProxy`, the original query and the parsed Yii payload. Each `request()`
 uses the configured upstream transport and returns a PSR-7 response. Yield each request
 before starting the next one. Use a request guard to keep unsupported forms in Yii
-before the first step. For a model-based action, pass `checkNative: true` to
-`action()` to also use the controller contract’s bypass decision and nested-write
-guards. Declare consumed relations with `request(relations: ..., actions: ...)`.
-A guarded action requires a model-based controller contract. The builder reports
-a missing contract when you call `build()`.
+before the first step. When `select()` picks a sequence that uses a model-based
+controller contract, return `Forward::guardedSequence()` to run the contract's
+bypass and nested-write checks before the first request. Declare consumed relations
+with `request(relations: ..., actions: ...)`.
 Each selected action must yield at least one response.
 
 Use `write()` for a POST, PUT, PATCH or DELETE that must be acknowledged before continuing.

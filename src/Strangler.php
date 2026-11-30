@@ -73,7 +73,8 @@ use InvalidArgumentException;
  * @phpstan-type Route array{
  *     method: string, path: string, incoming?: string,
  *     fromBody?: array<string, string|list<string>>, parameters?: RouteResolver,
- *     request?: RouteRequest, expects?: int, fallback?: Fallback, payloadReader?: PayloadReader
+ *     request?: RouteRequest, expects?: int, fallback?: Fallback, payloadReader?: PayloadReader,
+ *     singleResponse?: true
  * }
  * @phpstan-type BoundConfig array{
  *     feature?: string,
@@ -1387,7 +1388,10 @@ final class Strangler
             $this->routes[$key] += array_filter([
                 'fallback'      => $options->fallback(),
                 'payloadReader' => $options->payloadReader(),
-            ]);
+            ]) + ($options->usesSingleResponse() ? ['singleResponse' => true] : []);
+            if ($options->usesBinaryResponse()) {
+                $this->binaryActions[] = $key;
+            }
         }
 
         return $this;

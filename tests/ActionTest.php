@@ -124,6 +124,27 @@ final class ActionTest extends TestCase
         self::assertSame('/tree?shop=north', $this->requests[0]->getRequestTarget());
     }
 
+    public function testSelectedObjectResponseDoesNotUseNativeCollectionPagination(): void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $builder = Strangler::proxy('catalog')->uppercase('ITEM_ID')->query(complete: ['get' => 100])
+            ->select('get', 'GET', static fn (): Forward => Forward::get('/tree', expects: 200,
+                configure: static fn (RouteOptions $route) => $route->singleResponse()
+                    ->query(static fn (): array => ['term' => 'team'])
+                    ->response(static function (mixed $json): Response {
+                        self::assertInstanceOf(\stdClass::class, $json);
+
+                        return new Response(200, [], json_encode($json->data, JSON_THROW_ON_ERROR));
+                    }),
+            ));
+
+        $result = $this->dispatch($builder, [new Response(200, [], '{"data":{"groups":[],"contacts":[]}}')]);
+
+        self::assertSame('{"groups":[],"contacts":[]}', $result);
+        self::assertCount(1, $this->requests);
+        self::assertSame('/tree?term=team', $this->requests[0]->getRequestTarget());
+    }
+
     public function testChosenRouteCannotReplaceTheReaderAfterSelection(): void
     {
         $builder = Strangler::proxy('catalog')->choose('get', 'POST', static fn (Strangler $routes): Strangler => $routes->post('get', '/items', configure: static fn (RouteOptions $route) => $route->reader(static fn (): array => ['NAME' => 'too late'])),
@@ -650,6 +671,30 @@ final class ActionTest extends TestCase
             });
 
         self::assertSame('', $this->dispatch($builder, [], 'edit'));
+        self::assertTrue($this->controller->ran);
+        self::assertSame([], $this->requests);
+    }
+
+    public function testGuardedSequenceChecksTheOriginalIdentifierBeforeItsFirstWrite(): void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'PUT';
+        $_GET = ['id' => '42'];
+        $builder = Strangler::proxy('catalog')->uppercase('ITEM_ID')
+            ->using(new class extends ControllerContract
+            {
+                public function payload(CController $controller): array
+                {
+                    return ['ITEM_ID' => 'other'];
+                }
+            })
+            ->select('edit', 'PUT', static fn (): Forward => Forward::guardedSequence(
+                static function (StranglerProxy $api): Generator {
+                    yield $api->write('PATCH', '/items/42');
+                },
+            ));
+
+        $this->dispatch($builder, [], 'edit');
+
         self::assertTrue($this->controller->ran);
         self::assertSame([], $this->requests);
     }

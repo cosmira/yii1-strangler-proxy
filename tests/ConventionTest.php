@@ -9,6 +9,7 @@ use Cosmira\Strangler\Response\Json;
 use Cosmira\Strangler\Response\JsonResource;
 use Cosmira\Strangler\Response\Record;
 use Cosmira\Strangler\ResponseEmitter;
+use Cosmira\Strangler\RouteOptions;
 use Cosmira\Strangler\Schema\Fields;
 use Cosmira\Strangler\Schema\Format;
 use Cosmira\Strangler\Schema\Mapping;
@@ -24,6 +25,7 @@ use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -820,12 +822,17 @@ final class ConventionTest extends TestCase
         self::assertSame([], $this->history);
     }
 
-    public function testBinaryRouteKeepsBytesAndStillMapsErrors(): void
+    #[TestWith(['route option'])]
+    #[TestWith(['legacy flag'])]
+    public function testBinaryRouteKeepsBytesAndStillMapsErrors(string $api): void
     {
-        $config = Strangler::proxy('catalog')->uppercase('PERSON_ID')
+        $builder = Strangler::proxy('catalog')->uppercase('PERSON_ID')
             ->mapJsonErrors(static fn ($json, $response) => (new ErrorResponse([], []))($json, $response))
-            ->fields(['name' => 'TITLE'])
-            ->get('image', '/people/{id}/photo', binary: true)->build()['config'];
+            ->fields(['name' => 'TITLE']);
+        $route = $api === 'route option'
+            ? $builder->get('image', '/people/{id}/photo', configure: static fn (RouteOptions $route) => $route->asBinary())
+            : $builder->get('image', '/people/{id}/photo', binary: true);
+        $config = $route->build()['config'];
         $_GET = ['id' => 'p', 'filter' => ['TITLE' => 'Alice'], 'sort' => ['TITLE' => 'DESC']];
         self::assertSame("\x89PNG\x00", $this->forward($config, 'image', '',
             new Response(200, ['Content-Type' => 'image/png'], "\x89PNG\x00")));
@@ -834,6 +841,21 @@ final class ConventionTest extends TestCase
         self::assertSame('-name', $query['sort']);
         $result = $this->forward($config, 'image', '', new Response(404, [], '{"code":"not_found"}'));
         self::assertSame(['state' => 'error', 'error' => 'not_found'], $this->decoded($result));
+    }
+
+    public function testBinaryGetDoesNotCollectPages(): void
+    {
+        $config = Strangler::proxy('catalog')->uppercase('ITEM_ID')
+            ->query(complete: ['get' => 100])
+            ->get('get', '/export', configure: static fn (RouteOptions $route) => $route
+                ->asBinary()->query(static fn (): array => []))
+            ->build()['config'];
+
+        $body = $this->forward($config, 'get', '', new Response(200, ['Content-Type' => 'image/png'], "\x89PNG\x00"));
+
+        self::assertSame("\x89PNG\x00", $body);
+        self::assertCount(1, $this->history);
+        self::assertSame('', $this->lastRequest()->getUri()->getQuery());
     }
 
     public function testRouteBodyReceivesOriginalFieldsConsumedByBodyBindings(): void

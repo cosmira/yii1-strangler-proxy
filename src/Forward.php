@@ -22,6 +22,16 @@ final readonly class Forward
     private function __construct(private Closure $register) {}
 
     /**
+     * Select a GET endpoint with its route-local mappings.
+     *
+     * @param (callable(RouteOptions): mixed)|null $configure
+     */
+    public static function get(string $path, ?int $expects = null, ?callable $configure = null): self
+    {
+        return self::route('GET', $path, expects: $expects, configure: $configure);
+    }
+
+    /**
      * Forward to a POST endpoint with optional prepared Yii fields.
      *
      * @param array<array-key, mixed>|null $payload
@@ -48,17 +58,19 @@ final readonly class Forward
     /**
      * Forward to any supported upstream method and apply the shared route mappings.
      *
-     * @param array<array-key, mixed>|null $payload
-     * @param array<string, int|string>    $parameters
+     * @param array<array-key, mixed>|null         $payload
+     * @param array<string, int|string>            $parameters
+     * @param (callable(RouteOptions): mixed)|null $configure
      */
     public static function route(
         string $method, string $path, ?array $payload = null, ?int $expects = null, array $parameters = [],
+        ?callable $configure = null,
     ): self {
         return new self(static fn (Strangler $routes, string $action, string $incoming): Strangler => $routes->route(
             $action, $method, $path,
             body: $payload === null ? null : static fn (): array => $payload,
             parameters: $parameters === [] ? null : static fn (): array => $parameters,
-            expects: $expects, incoming: $incoming,
+            expects: $expects, incoming: $incoming, configure: $configure,
         ),
         );
     }

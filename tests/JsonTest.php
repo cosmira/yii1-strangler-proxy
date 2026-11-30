@@ -13,6 +13,33 @@ use PHPUnit\Framework\TestCase;
 
 final class JsonTest extends TestCase
 {
+    public function testWriteReceiptIdentifiesTheExpectedResource(): void
+    {
+        $record = json_decode('{"data":{"id":"01"}}');
+
+        self::assertTrue(Json::identifies('id')($record));
+        self::assertTrue(Json::identifies('id', '01')($record));
+        self::assertFalse(Json::identifies('id', '1')($record));
+        self::assertFalse(Json::identifies('id')(json_decode('{"data":{"id":1}}')));
+        self::assertFalse(Json::identifies('id')(json_decode('{"data":{"id":""}}')));
+        self::assertFalse(Json::identifies('id')(null));
+    }
+
+    public function testValidationErrorCanBeAttributedToTheOriginalFormRow(): void
+    {
+        $response = new Response(422, ['X-Request-Id' => 'trace'], '{"errors":{"note":["required"]},"meta":{}}');
+        $scoped = Json::scopeValidationErrors($response, 'contacts.2');
+
+        self::assertSame(422, $scoped->getStatusCode());
+        self::assertSame('trace', $scoped->getHeaderLine('X-Request-Id'));
+        self::assertSame('{"errors":{"contacts.2.note":["required"]},"meta":{}}', (string) $scoped->getBody());
+        self::assertSame('unstructured', (string) Json::scopeValidationErrors(
+            new Response(422, [], 'unstructured'), 'contacts.2',
+        )->getBody());
+        $ok = new Response(201);
+        self::assertSame($ok, Json::scopeValidationErrors($ok, 'contacts.2'));
+    }
+
     public function testMappedResponsePreservesJsonShapesAndOnlySafeMetadata(): void
     {
         $upstream = new Response(201, [

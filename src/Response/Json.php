@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Cosmira\Strangler\Response;
 
+use Closure;
 use Cosmira\Strangler\Exception\InvalidUpstreamResponse;
 use GuzzleHttp\Psr7\Response;
+use GuzzleHttp\Psr7\Utils;
 use InvalidArgumentException;
 use Psr\Http\Message\ResponseInterface;
 
@@ -48,6 +50,45 @@ final class Json
         return self::response($upstream, [
             'state' => 'error', 'error' => 'invalid_upstream_response',
         ], 502);
+    }
+
+    /**
+     * Confirm that a write acknowledged one resource.
+     *
+     * @return Closure(mixed): bool
+     */
+    public static function identifies(string $field, ?string $expected = null): Closure
+    {
+        return static function (mixed $json) use ($field, $expected): bool {
+            $data = $json instanceof \stdClass ? ($json->data ?? null) : null;
+            $id = $data instanceof \stdClass ? ($data->$field ?? null) : null;
+
+            return is_string($id) && $id !== '' && ($expected === null || $id === $expected);
+        };
+    }
+
+    /**
+     * Attribute an upstream validation error to a field or row in a compound form.
+     */
+    public static function scopeValidationErrors(ResponseInterface $response, string $scope): ResponseInterface
+    {
+        if ($response->getStatusCode() !== 422) {
+            return $response;
+        }
+
+        $bytes = (string) $response->getBody();
+        $body = json_decode($bytes);
+        if (! $body instanceof \stdClass || ! ($body->errors ?? null) instanceof \stdClass) {
+            return $response->withBody(Utils::streamFor($bytes));
+        }
+        $errors = new \stdClass();
+        foreach (get_object_vars($body->errors) as $field => $messages) {
+            $errors->{$scope.'.'.$field} = $messages;
+        }
+
+        $body->errors = $errors;
+
+        return self::response($response, $body);
     }
 
     /**

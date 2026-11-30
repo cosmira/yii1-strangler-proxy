@@ -141,6 +141,8 @@ Submitting `{"MOVE_TO":"legal"}` sends one `POST` with `{"category_id":"legal"}`
 Submitting both fields returns `null` from the selector and lets Yii handle the whole form.
 The selected destination inherits the action's shared mappings. Its prepared
 payload still uses the configured Yii-to-upstream naming and value conventions.
+Use `Forward::get($path, configure: ...)` when a selected read needs its own query
+or response mapping. The callback receives the same `RouteOptions` as a direct GET route.
 See [reusing a prepared form](docs/api-adaptation.md#reuse-a-prepared-form) when selection needs a database lookup.
 
 ## Save one form through two REST endpoints
@@ -174,6 +176,11 @@ item ID in its receipt (for example, `{"id":"42"}`). On success the client recei
 If replacing the labels fails, the client receives that error and the
 title may already have changed. Choose this form of forwarding when the client can handle
 partial updates. See [HTML form input, failures and readback](docs/api-adaptation.md#send-a-request-from-a-yii-filter).
+
+Use `Json::identifies('item_id', $id)` as the write confirmation for a JSON receipt
+with the identifier inside `data`. For a write associated with a nested form row,
+yield `Json::scopeValidationErrors($response, "labels.$index")` to preserve that row's
+position in a 422 response.
 
 ## Apply the controller contract to a composed action
 

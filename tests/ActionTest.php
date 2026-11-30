@@ -108,6 +108,22 @@ final class ActionTest extends TestCase
         self::assertCount(1, $this->requests);
     }
 
+    public function testSelectedReadUsesItsRouteOptions(): void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $builder = Strangler::proxy('catalog')->select('get', 'GET', static fn (): Forward => Forward::get(
+            '/tree', expects: 200,
+            configure: static fn (RouteOptions $route) => $route
+                ->query(static fn (array $query): array => ['shop' => $query['store']])
+                ->response(static fn () => new Response(200, [], '{"tree":[]}')),
+        ));
+
+        self::assertSame('{"tree":[]}', $this->dispatch($builder, [new Response(200, [], '{}')]));
+        self::assertFalse($this->controller->ran);
+        self::assertCount(1, $this->requests);
+        self::assertSame('/tree?shop=north', $this->requests[0]->getRequestTarget());
+    }
+
     public function testChosenRouteCannotReplaceTheReaderAfterSelection(): void
     {
         $builder = Strangler::proxy('catalog')->choose('get', 'POST', static fn (Strangler $routes): Strangler => $routes->post('get', '/items', configure: static fn (RouteOptions $route) => $route->reader(static fn (): array => ['NAME' => 'too late'])),

@@ -1159,8 +1159,9 @@ The package requests successive Laravel paginator pages on the same trusted path
 retaining mapped filters, sort and includes. It combines their `data` before the
 normal response mapping and preserves `meta.total` for native `totalCount`.
 A nonnegative native `start` skips that many records, including offsets inside an
-upstream page; `start=-1` means zero. A positive explicit limit reads the pages intersecting the requested window.
-For example, `start=23&limit=20` reads pages 2 and 3 and returns rows 24–43.
+upstream page. The value `start=-1` means zero. A positive explicit limit reads
+only the pages that overlap the requested range. With a configured page size of
+100, `start=0&limit=250` reads pages 1 through 3 and returns up to 250 records.
 Unsupported queries still run natively before any
 upstream attempt. Only declared actions resolving to GET, called with GET, collect
 pages. Writes are never replayed.
@@ -1186,9 +1187,10 @@ Applications that already define a `ControllerContract` can declare unlimited
 collection defaults once with the protected `collectionPages(CController $controller): array`
 hook (6.1.0). Return action names and transport page sizes, for example
 `['get' => 100]`, only for native actions whose default is unlimited. Return `[]`
-for paginated native defaults. Controller filters then need only their routes;
-positive limits read one page when aligned or up to two overlapping pages otherwise. An explicit local
-`query(complete: ...)` page size takes precedence over the shared declaration.
+for paginated native defaults. Controller filters then need only their routes.
+The configured page size also bounds each request for a positive limit. An
+explicit local `query(complete: ...)` page size takes precedence over the shared
+declaration.
 
 ### JSON preparation order in 7.0
 

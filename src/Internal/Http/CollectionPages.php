@@ -76,23 +76,22 @@ final class CollectionPages
             return null;
         }
 
-        return self::window(max(0, $start), $limit, $pageSize);
+        return self::window($start, $limit, $pageSize);
     }
 
     /**
-     * Fetch additional pages only for an unlimited or unaligned native window.
+     * Keep the requested window independent of the size of one upstream page.
      */
     private static function window(int $start, int $limit, ?int $pageSize): ?self
     {
-        if ($limit > 0 && $start % $limit === 0) {
-            return null;
-        }
-        $size = $limit > 0 ? $limit : $pageSize;
-        if ($size === null || intdiv($start, $size) === PHP_INT_MAX) {
+        $size = $limit > 0 ? min($limit, $pageSize ?? $limit) : $pageSize;
+        $offset = max(0, $start);
+        $fitsOnOnePage = $start >= 0 && $limit === $size && $start % $size === 0;
+        if ($size === null || $fitsOnOnePage || intdiv($offset, $size) === PHP_INT_MAX) {
             return null;
         }
 
-        return new self($start, $size, $limit === -1 ? null : $limit);
+        return new self($offset, $size, $limit === -1 ? null : $limit);
     }
 
     /**
